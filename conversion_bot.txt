@@ -1,0 +1,196 @@
+import telebot
+import requests
+from telebot import types
+
+Token="8413522177:AAEPqChPXHxDhyGGcoUUcff6nG7baFOfAiA"
+
+API_KEY="fd473ae4009120e335c3f63e"
+
+user_currency={}
+user_lang={}
+user_steps={}
+
+bot=telebot.TeleBot(Token)
+
+currencies=["USD", "RUB", "KZT", "EUR", "CNY", "GBP", "JPY", "CAD", "AUD", "CHF", "INR", "TRY"]
+languages={'русский':"ru", 
+           'english':"en", 
+           '中国人(chinese)': "cn", 
+           }
+
+texts = {
+    "ru": {
+        "welcome": "Привет! Я бот для конвертации валют ",
+        "choose_lang": "Выберите язык:",
+        "help": "Это бот для обмена валют.\n Вы можете использовать несколько валют для конвертации.\n Для этого напишите сообщение в таком формате:\n /convert 100 USD KZT\n Вы также можете написать так, чтобы увидеть обменный курс:\n USD KZT\nНаписав /choice, вы можете выбрать валюты для конвертации. \nС помощью команды /language_set можно изменить язык бота. ",
+        "choose_base": "Выберите базовую валюту:",
+        "choose_target": "Базовая валюта: {base}\n Выберите целевую валюту:",
+        "rate": "1 {base} = {rate} {target}",
+        "error": "Ошибка валюты или API",
+        "uknown_error": "НЕИЗВЕСТНАЯ КОМАНДА. ПОЖАЛУЙСТА, ИСПОЛЬЗУЙТЕ /convert или /help",
+        "new_language": "Язык был изменен",
+        "format":"Пожалуйста, используйте следующий формат: USD KZT",
+        "mistake_format": "Пожалуйста, пишите так: /convert 100 USD KZT",
+        "addition":"Вы можете выбрать разные валюты, написав /choice или используя /convert."
+    },
+    "en": {
+        "welcome": "Hello! I'm a currency exchange bot ",
+        "choose_lang": "Choose language:",
+        "help": "This is a currency exchange bot\n You can use multiple currencies for conversion\n To do that write down the message in this form:\n /convert 100 USD KZT\n You can also write down like this to see exchange rate:\n USD KZT \nBy writting down /choice you can choose currencies for conversion \nBy writting down /language_set command you can change language of bot",
+        "choose_base": "Choose base currency:",
+        "choose_target": "Base currency: {base}\n Choose target currency:",
+        "rate": "1 {base} = {rate} {target}",
+        "error": "Currency or API error",
+        "uknown_error": "UKNOWN COMMAND PLEASE USE /convert or /help",
+        "new_language": "Language has been changed",
+        "format":"Please use this format: USD KZT",
+        "mistake_format": "Please write like this: / convert 100 USD KZT",
+        "addition":"You can choose different currencies by writting /choice or use /convert"
+    },
+    "cn": {
+        "welcome": "你好！我是一个货币兑换机器人。",
+        "choose_lang": "选择语言：",
+        "help": "这是一个货币兑换机器人。\n您可以使用多种货币进行转换。\n要使用多种货币，请按以下格式输入信息：\n/convert 100 USD KZT\n您也可以这样输入以查看汇率：\nUSD KZT\n输入/choice您可以选择要转换的货币。\n通过输入 /language_set 命令，您可以更改机器人的语言。",
+        "choose_base": "选择基础货币",
+        "choose_target": "基础货币：{base}\n 选择目标货币：",
+        "rate": "1 {base} = {rate} {target}",
+        "error": "货币或 API 错误",
+        "uknown_error": "英国用户请使用 /convert 或 /help 命令",
+        "new_language":"语言已更改",
+        "format": "请使用以下格式：USD KZT",
+        "mistake_format":"请这样写：/convert 100 美元 哈萨克斯坦坚戈",
+        "addition":"您可以通过输入 /choice 或使用 /convert 来选择不同的货币。"
+    }
+}
+
+def get_exchange_rate(base_currency, target_currency):
+    url=f"https://v6.exchangerate-api.com/v6/{API_KEY}/latest/{base_currency}"
+    response=requests.get(url)
+    data=response.json()
+    if response.status_code==200:
+        rates=data["conversion_rates"]
+        if target_currency in rates:
+            return rates[target_currency]
+        else:
+            return None
+    else:
+        return None
+
+def currency_keyboard(exclude=None):
+    kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
+    for currency in currencies:
+        if currency != exclude:
+            kb.add(currency)
+    return kb
+
+@bot.message_handler(commands=['language_set'])
+def change_language(message):
+    bot.reply_to(message, t(message.chat.id,"choose_lang"))
+    markup=types.ReplyKeyboardMarkup(resize_keyboard=True)
+    for language in languages:
+        markup.add(types.KeyboardButton(language))
+    bot.send_message(message.chat.id ,t(message.chat.id, "new_language"), reply_markup=markup)
+
+@bot.message_handler(func=lambda m: m.text in languages)
+def set_language(message):
+    user_lang[message.chat.id] = languages[message.text]
+    bot.send_message(message.chat.id, t(message.chat.id, "welcome"), reply_markup=types.ReplyKeyboardRemove())
+
+
+def t(chat_id, key, **kwargs):
+    lang = user_lang.get(chat_id, "en")
+    return texts[lang][key].format(**kwargs)
+
+
+@bot.message_handler(commands=['help'])
+def need_help(message):
+    bot.reply_to(message, t(message.chat.id, "help"))
+
+@bot.message_handler(commands=['convert'])
+def convert_currency(message):
+    try:
+        _, amount, base_currency, target_currency=message.text.split()
+        amount=float(amount)
+        exchange_rate=get_exchange_rate(base_currency.upper(), target_currency.upper())
+        if exchange_rate:
+            converted_amount=amount*exchange_rate
+            bot.reply_to(message, f'{amount}{base_currency.upper()} = {converted_amount} {target_currency.upper()}')
+        else:
+            bot.reply_to(message, t(message.chat.id, "error"))
+    except ValueError:
+        bot.reply_to(message, t(message.chat.id, "mistake_format"))
+    except Exception as e:
+        bot.reply_to(message, e)
+
+@bot.message_handler(commands=["rate"])
+def rate_start(message):
+    user_steps[message.chat.id] = {"step": "base"}
+    bot.send_message(message.chat.id, t(message.chat.id, "choose_base"),
+                     reply_markup=currency_keyboard())
+
+@bot.message_handler(func=lambda m: m.chat.id in user_steps)
+def rate_steps(message):
+    chat_id = message.chat.id
+    step = user_steps[chat_id]["step"]
+
+@bot.message_handler(func=lambda message: len(message.text.split())==2 and message.chat.id not in user_currency)
+def exchange_rate_only(message):
+    try:
+        base_currency, target_currency=message.text.split()
+        base_currency=base_currency.upper()
+        target_currency=target_currency.upper()
+        exchange_rate=get_exchange_rate(base_currency, target_currency)
+        if exchange_rate:
+            bot.reply_to(message, f'1{base_currency} = {exchange_rate} {target_currency}')
+        else:
+            bot.reply_to(message, t(message.chat.id,"error"))
+    except Exception:
+        bot.reply_to(message, t(message.chat.id, "format"))
+
+@bot.message_handler(commands=['start'])
+def welcome_message(message):
+    bot.reply_to(message, t(message.chat.id,"welcome"))
+    
+@bot.message_handler(commands=['choice'])
+def choose_currency(message):
+    markup=types.ReplyKeyboardMarkup(resize_keyboard=True)
+    for cur in currencies:
+        markup.add(types.KeyboardButton(cur))
+    bot.send_message(message.chat.id, t(message.chat.id, "choose_base"), reply_markup=markup)
+    
+@bot.message_handler(func=lambda message: message.text in currencies and message.chat.id not in user_currency)
+def choose_base_currency(message):
+    chat_id=message.chat.id
+    user_currency[chat_id] = {"base": message.text}
+    markup = types.ReplyKeyboardMarkup(resize_keyboard=True)
+    for cur in currencies:
+        if cur != message.text:
+            markup.add(types.KeyboardButton(cur))
+
+    bot.send_message(chat_id , t(chat_id, "choose_target", base=message.text), reply_markup=markup)
+
+@bot.message_handler(func=lambda message: message.chat.id in user_currency and "base" in user_currency[message.chat.id])
+def choose_target_currency(message):
+    chat_id = message.chat.id
+    base_currency = user_currency[chat_id]["base"]
+    target_currency = message.text
+
+    exchange_rate = get_exchange_rate(base_currency, target_currency)
+
+    if exchange_rate:
+        bot.send_message(
+            chat_id,
+            f" 1 {base_currency} = {exchange_rate} {target_currency}")
+    else:
+        bot.send_message(chat_id, t(message.chat.id,"error"))
+
+    user_currency.pop(chat_id)
+
+    bot.send_message(chat_id, t(message.chat.id, "addition"), reply_markup=types.ReplyKeyboardRemove())
+
+@bot.message_handler(func=lambda message:True)
+def echo_all(message):
+    bot.reply_to(message, t(message.chat.id, "uknown_error"))
+
+if __name__=='__main__':
+    bot.polling()
